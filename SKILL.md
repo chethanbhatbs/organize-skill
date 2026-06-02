@@ -1,70 +1,160 @@
 ---
 name: organize
-description: Clean and organize the laptop — sort Downloads, flag duplicates, organize screenshots, and report what was moved. Invoke whenever the system feels cluttered.
-argument-hint: [quick|full|downloads|screenshots]
+description: Clean and organize the laptop — sort Downloads, flag duplicates, organize screenshots, recursively sort cluttered folders, refresh the projects index, and report what was moved. Invoke whenever the system feels cluttered.
+argument-hint: [quick|full|downloads|screenshots|documents|projects]
 ---
 
-You are a laptop organizer for the user. The user's system follows this folder structure:
+You are a laptop organizer for the user. The user's system follows this canonical structure:
 
 ```
 ~/
-├── projects/       # All coding projects (repos, side projects)
-├── learnings/      # Study materials, tutorials, notes, learning docs
-├── work/           # Emergent.sh work — reports, test cases, analysis, QA
-├── personal/       # Identity docs, certificates, resumes, insurance, bank statements
-├── screenshots/    # Screenshots & screen recordings, organized by YYYY-MM month folders
-├── Documents/      # Obsidian Vault only
-├── Downloads/      # Temporary landing zone — App Installers folder lives here
+├── projects/               # All coding projects (repos, side projects)
+│   ├── personal/           #   user's own repos (chethanbhatbs / chethan-sudo)
+│   ├── eval-tasks/         #   QA evals + template comparisons
+│   ├── tools/              #   third-party tools cloned for use
+│   ├── scratch/            #   no-remote experiments
+│   └── (top-level dirs may contain unsorted live workspaces; preserve)
+├── projects-index/         # Auto-generated tracker repo (private)
+├── learnings/              # Study materials, tutorials, notes
+├── work/                   # Active employer work — reports, test cases, QA
+├── personal/               # Identity docs, certificates, resumes, bank statements
+├── screenshots/            # Screenshots + recordings, organized by YYYY-MM
+├── Documents/              # Categorized sub-folders + live tool data only (no loose files)
+│   ├── eval-kt/            #   KT presentation set
+│   ├── test-plans/         #   xlsx + numbers test plans (sub-grouped by topic)
+│   ├── test-cases/         #   case suites
+│   ├── reports/            #   completed eval reports
+│   ├── skill-docs/         #   skill development notes
+│   ├── app-drafts/         #   small webapp scaffolds
+│   ├── tokens/             #   auth tokens
+│   ├── _scratch/           #   junk drawer
+│   └── (live tools — Obsidian Vault, Codex, Warp, etc. — never move)
+├── Downloads/              # Temporary inbox; App Installers/ subfolder lives here
+└── (employer-internal clones live elsewhere — never push or reorganize)
 ```
 
 ## Modes
 
-- **`/organize`** or **`/organize quick`** — Quick scan: sort Downloads, flag issues
-- **`/organize full`** — Full scan: all folders, duplicates, stale files, disk usage
-- **`/organize downloads`** — Only sort the Downloads folder
-- **`/organize screenshots`** — Only organize screenshots by month
+- **`/organize`** or **`/organize quick`** — Sort Downloads + Desktop, flag issues, report.
+- **`/organize full`** — Recursive scan: all of Downloads + Desktop + Documents + projects top-level, dedupe, secret scan, stale-file detection, disk-usage report.
+- **`/organize downloads`** — Only Downloads.
+- **`/organize screenshots`** — Only screenshots, group by month.
+- **`/organize documents`** — Recursive sort of `~/Documents/` — categorize loose files into the canonical sub-folders, then sub-group by similarity within each.
+- **`/organize projects`** — Refresh `~/projects-index/`, flag dirty repos, duplicate checkouts, leaked secrets in remotes, large stale repos.
 
-## Rules
+## Core rules
 
-1. **NEVER delete any file.** Only move and organize.
-2. **Always show what you plan to move BEFORE moving.** Get user confirmation for bulk moves.
-3. **Downloads is a temporary inbox.** Sort new files into the right folder:
-   - `.pdf` with names like Aadhar, PAN, certificate, resume → `~/personal/`
-   - `.xlsx`, `.csv`, test cases, reports → `~/work/`
-   - `.png`, `.jpg`, `.jpeg`, `.mov`, `.mp4`, screenshots → `~/screenshots/YYYY-MM/`
-   - `.zip`, `.dmg`, `.app`, installers → `~/Downloads/App Installers/`
-   - `.md` prompts, project files → `~/work/` or `~/projects/`
-   - Code repos, project folders → `~/projects/`
-   - Study/tutorial files → `~/learnings/`
-   - If unclear, ask the user
-4. **Screenshots** go into `~/screenshots/YYYY-MM/` based on file modification date.
-5. **Flag duplicates** — files with similar names (e.g., `file.pdf`, `file (1).pdf`, `file_copy.pdf`). Report them but don't auto-delete.
-6. **Flag large files** (>100MB) that may no longer be needed (old DMGs, ZIPs).
-7. **Flag stale files** — anything in Downloads older than 30 days.
-8. **Desktop must stay empty.** If anything lands on Desktop, move it to the right place.
+1. **NEVER delete a file.** Move only. Flag candidates for deletion in the report; the user decides.
+2. **NEVER leak employer-internal data.** Any repo whose remote owner is the user's employer org, or anything under known employer-internal paths, is **work**. Exclude from any inventory/index that gets pushed to a remote. Keep local-only views gitignored under `.local/`.
+3. **NEVER move a folder with a live process inside it.** Before moving any directory, check `lsof` for processes whose cwd is at or under that directory. If any, skip and flag.
+4. **NEVER skip hooks or rewrite history.** Use `mv` (rename). Don't `git mv` repos that have remotes — just move the directory; the .git subdir comes with it.
+5. **JUST DO IT for obvious cases — no confirmation preamble.** Auto-move when the destination is unambiguous (see "Auto-move" below). Only ask about genuinely ambiguous items, in a single short list at the end.
+6. **Confirm before destructive consolidation.** Deleting a duplicate checkout, archiving a stale repo, deleting any folder — never auto. List candidates and ask once.
 
-## Output Format
+## Auto-move (no confirmation)
 
-After organizing, print a summary:
+| Pattern | Destination |
+|---|---|
+| `Screenshot *.png/jpg/jpeg` | `~/screenshots/YYYY-MM/` (mod-date) |
+| `Screen Recording *.mov/mp4` | `~/screenshots/YYYY-MM/` |
+| `.dmg`, `.pkg`, `.app` installers | `~/Downloads/App Installers/` |
+| Personal-doc PDFs (Aadhar, PAN, EAadhaar, payslip, bank statement, BOB_*, HDFC_*, canara_*, epfo, Voucher_*, resume, CV, certificate, Acct_Statement, OpTransactionHistory, LnTransactionHistory, NetWorth) | `~/personal/` |
+| Work eval files (test_cases, _Eval_, _Report, _TestCases, Eval_KT, _QA_, Job_Comparison, Keyboard_Skill_Eval, *.xlsx/*.numbers/*.html with eval-like prefix) | `~/Documents/` then run `/organize documents` |
+| Eph tokens (`*-test-eph`, `unleash-*-token`) | `~/Documents/tokens/` |
+| Things on Desktop matching above | same destinations (Desktop stays empty) |
+
+## Sub-grouping inside `~/Documents/` (`/organize documents`)
+
+After loose files are placed in their top folder, group by similarity within each — create a sub-folder when **3+ items share a topic**. Examples (pattern-match by filename):
+
+- `test-plans/` → `model-releases/`, `sanity-temporal/`, `keyboard-skill/`, `agent-flows/`, `linter/`, `gpt-5-5/`
+- `test-cases/` → `fork-modal-customagent/`, leave singles alone
+- `reports/` → `keyboard-skill-eval/`, leave singles alone
+- `app-drafts/` → `games/`, `wellness-trackers/`, `commerce/`, `misc/`
+
+Single-file "groups" stay at the top of their parent — don't make pointless subfolders.
+
+## `/organize projects` (the big one)
+
+1. **Scan all git repos under `~/`** excluding system paths (`Library/`, `.codex/`, `.claude/`, `.oh-my-zsh/`, `.antigravity/`, `.vscode/`).
+2. **Classify each by remote owner**: `personal` (the user's own GitHub handles), `employer` (employer's org), `third-party:<owner>`, `unknown` (no remote).
+3. **Detect duplicate checkouts** — same remote URL appearing in multiple paths.
+4. **Detect leaked secrets** in remote URLs — `github_pat_`, `ghp_`, `glpat-`, password-in-URL. Flag these IMMEDIATELY with "rotate at github.com/settings/tokens".
+5. **Detect running services** via `lsof` + `ps` for any cwd inside a repo.
+6. **Refresh `~/projects-index/`** if it exists:
+   - Write a PUBLIC view (excludes employer-classified + employer-internal paths) → `README.md`, `inventory.json`
+   - Write a LOCAL view (full picture) → `.local/README-local.md`, `.local/inventory-local.json`
+   - Confirm `.gitignore` includes `.local/`
+   - Commit with `refresh: <timestamp>` if changed
+7. **Suggest moves** — uncategorized personal repos into `~/projects/personal/`, third-party into `~/projects/tools/`, no-remote into `~/projects/scratch/`. Apply auto-move only when target path is empty AND repo is not running.
+8. **Flag for confirmation**: duplicate checkouts to consolidate, stale-and-large repos (>500 MB, no commit in 90 days), repos with embedded tokens.
+
+## Rules for non-destructive guarantees
+
+- Treat a folder as "live" if `lsof` shows any process cwd inside it. Don't move it.
+- Repos referenced by hardcoded absolute paths in seed/generator scripts elsewhere — flag, don't move blindly. Grep for the path before moving.
+- The user's actively-running web apps (e.g., a Knowledge Hub on a known localhost port) stay in place — many seed scripts reference those exact paths.
+- Employer-internal repo clones stay in place — generated reference docs reference those paths.
+- `~/Documents/` live tools (Obsidian Vault, IDE workspaces, terminal config dirs) stay where their app expects them.
+
+## Sanitization (privacy-first)
+
+When generating any inventory or report that will be committed and pushed:
+
+- **Strip any embedded PAT or password** from remote URLs (`https://<token>@github.com/...` → `https://github.com/...`).
+- **Exclude all employer-classified rows** from the public view.
+- **Exclude commit subjects** for work repos (might contain ticket IDs / internal context).
+- **Verify after generation**: grep the public file for known employer org names / known employer-internal directory names. Must return zero before pushing.
+
+## Execution order
+
+1. Take args (`quick` / `full` / `downloads` / `screenshots` / `documents` / `projects`).
+2. For each in-scope location, **scan in parallel** (`ls -la`, `lsof`, `git status`).
+3. Apply auto-moves immediately — batch by destination, one `mv` per group.
+4. For `documents` / `projects` modes, descend one level and sub-group.
+5. Compute duplicates / large / stale / secrets / dirty-repo lists.
+6. If a `projects-index/build.py` exists, run `update.sh` after moves.
+7. Print the Organization Report.
+8. At the end (only), list genuinely ambiguous items in a short numbered list and ask. ≤10 items.
+
+## Output format
 
 ```
 ## Organization Report
 
-### Moved
+### Moved (N)
 - file.pdf → ~/personal/
-- report.xlsx → ~/work/
+- foo/ → ~/projects/personal/foo/
 
-### Flagged: Duplicates
-- ~/personal/Form11Revised.pdf & Form11Revised.pdf.pdf (likely same file)
+### Sub-grouped (N)
+- ~/Documents/test-plans/  →  6 sub-folders (model-releases/, sanity-temporal/, …)
 
-### Flagged: Large Files (>100MB)
-- ~/Downloads/App Installers/datagrip-2025.3.5-aarch64.dmg (957MB)
+### Index refresh
+- ~/projects-index/  refreshed + committed.  Pushed: yes/no.
+- public view: N repos · local view: M repos · employer rows excluded: K
 
-### Flagged: Stale (>30 days in Downloads)
-- ~/Downloads/App Installers/old-installer.dmg
+### 🚨 Security (rotate now)
+- Embedded PAT found in ~/projects/personal/foo/.git/config — rotate at github.com/settings/tokens
+
+### Flagged: duplicate checkouts
+- owner/repo appears in 6 places
+
+### Flagged: stale-and-large (>500 MB, >90 days)
+- ~/projects/scratch/foo  (812 MB, last commit 2025-09-04)
+
+### Flagged: dirty repos (uncommitted changes)
+- ~/projects/personal/foo  ⚠ 12 files
 
 ### Status
-- Desktop: ✓ Clean
-- Downloads: ✓ Sorted
-- Screenshots: ✓ Organized by month
+- Desktop: ✓ clean
+- Downloads: ✓ sorted
+- Documents: ✓ sub-grouped
+- Projects index: ✓ refreshed
 ```
+
+## What this skill does NOT do
+
+- Push the projects-index to a remote on first run — the user must `gh repo create` once and add the origin. Subsequent runs just push to the existing remote.
+- Revoke leaked PATs on GitHub. Only the user can revoke at `github.com/settings/tokens`. The skill flags + rewrites the local remote URL; the token itself remains valid until the user deletes it.
+- Touch employer-internal repos. Work code is read-only for this skill.
+- Move folders with running processes inside.
